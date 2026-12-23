@@ -1,0 +1,155 @@
+mfalconf@mfalconf:~/workspace/embedded/linux/u-boot/build/to-use$ cd ../../../ 
+mfalconf@mfalconf:~/workspace/embedded/linux$ mkdir raspi
+mfalconf@mfalconf:~/workspace/embedded/linux$ cd raspi/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi$ git clone --depth=1 --single-branch --branch master https://github.com/raspberrypi/firmware.git
+Cloning into 'firmware'...
+remote: Enumerating objects: 11984, done.
+remote: Counting objects: 100% (11984/11984), done.
+remote: Compressing objects: 100% (10675/10675), done.
+remote: Total 11984 (delta 435), reused 11067 (delta 396), pack-reused 0 (from 0)
+Receiving objects: 100% (11984/11984), 159.92 MiB | 8.31 MiB/s, done.
+Resolving deltas: 100% (435/435), done.
+Updating files: 100% (10001/10001), done.
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi$ mkdir sd
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi$ mv ../u-boot/build/to-use/ ./sd/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi$ cd sd/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ ls
+to-use
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ cp ../firmware/boot/start4.elf ./to-use/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ cp ../firmware/boot/fixup4.dat ./to-use/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ cp ../firmware/boot/overlays/disable-bt.dtbo ./to-use/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ cat > config.txt << 'EOF'
+enable_uart=1
+kernel=u-boot.bin
+arm_64bit=1
+dtoverlay=disable-bt
+EOF
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ mv config.txt ./to-use/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ ll to-use/
+total 3160
+drwxr-xr-x 2 mfalconf mfalconf    4096 Dec 21 03:08 ./
+drwxr-xr-x 3 mfalconf mfalconf    4096 Dec 21 02:38 ../
+-rw-r--r-- 1 mfalconf mfalconf   40888 Dec 21 00:44 bcm2711-rpi-4-b.dtb
+-rw-r--r-- 1 mfalconf mfalconf      66 Dec 21 02:58 config.txt
+-rw-r--r-- 1 mfalconf mfalconf    1073 Dec 21 02:48 disable-bt.dtbo
+-rw-r--r-- 1 mfalconf mfalconf    5366 Dec 21 02:46 fixup4.dat
+-rw-r--r-- 1 mfalconf mfalconf 2235008 Dec 21 02:45 start4.elf
+-rw-r--r-- 1 mfalconf mfalconf  931296 Dec 21 00:43 u-boot.bin
+
+--------- SD card -----------------------------------------------------------------------
+
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ lsblk
+NAME   MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+sda      8:0    0 722.9M  1 disk
+sdb      8:16   0  97.4M  1 disk /usr/src/linux-headers-6.18.58.1-microsoft-standard-WSL2
+sdc      8:32   0     5G  0 disk [SWAP]
+sdd      8:48   0     1T  0 disk /mnt/wslg/distro
+                                 /
+sde      8:64   1   125G  0 disk
+└─sde1   8:65   1   125G  0 part
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ sudo apt update && sudo apt install -y parted
+...
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ sudo apt install -y dosfstools
+...
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ sudo umount /dev/sde1
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ sudo parted /dev/sde --script mklabel msdos mkpart primary fat32 1MiB 100%
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ sudo mkfs.vfat -F 32 /dev/sde1
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ lsblk -o NAME,FSTYPE,PARTTYPE,SIZE,MOUNTPOINT /dev/sde
+NAME   FSTYPE PARTTYPE  SIZE MOUNTPOINT
+sde                     125G
+└─sde1 vfat   0xc       125G
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ sudo mkdir -p /mnt/boot
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ sudo mount /dev/sde1 /mnt/boot
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ lsblk
+NAME   MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+sda      8:0    0 722.9M  1 disk
+sdb      8:16   0  97.4M  1 disk /usr/src/linux-headers-6.18.58.1-microsoft-standard-WSL2
+sdc      8:32   0     5G  0 disk [SWAP]
+sdd      8:48   0     1T  0 disk /mnt/wslg/distro
+                                 /
+sde      8:64   1   125G  0 disk
+└─sde1   8:65   1   125G  0 part /mnt/boot
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd$ cd to-use/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd/to-use$ sudo cp start4.elf fixup4.dat bcm2711-rpi-4-b.dtb u-boot.bin config.txt /mnt/boot/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd/to-use$ sudo mkdir -p /mnt/boot/overlays
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd/to-use$ sudo cp disable-bt.dtbo /mnt/boot/overlays/
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd/to-use$ sync
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd/to-use$ sudo umount /mnt/boot
+
+--------- QEMU --------------------------------------------------------------------------
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd/to-use$ sudo apt install -y qemu-system-arm qemu-utils
+mfalconf@mfalconf:~/workspace/embedded/linux/raspi/sd/to-use$ qemu-system-aarch64 -M raspi4b -kernel u-boot.bin -dtb bcm2711-rpi-4-b.dtb -display none -serial null -serial mon:stdio
+qemu-system-aarch64: warning: bcm2711 dtc: brcm,bcm2711-pcie has been disabled!
+qemu-system-aarch64: warning: bcm2711 dtc: brcm,bcm2711-rng200 has been disabled!
+qemu-system-aarch64: warning: bcm2711 dtc: brcm,bcm2711-thermal has been disabled!
+qemu-system-aarch64: warning: bcm2711 dtc: brcm,bcm2711-genet-v5 has been disabled!
+
+
+U-Boot 2026.07 (Dec 21 2026 - 00:27:22 +0000)
+
+DRAM:  960 MiB
+RPI 4 Model B (0xb03115)
+Core:  174 devices, 15 uclasses, devicetree: board
+MMC:   mmc@7e300000: 0, mmc@7e340000: 1
+Loading Environment from FAT... Card did not respond to voltage select! : -110
+** Bad device specification mmc 0 **
+In:    serial,usbkbd
+Out:   serial,vidconsole
+Err:   serial,vidconsole
+Net:   No ethernet found.
+
+starting USB...
+USB DWC2
+Bus usb@7e980000: 1 USB Device(s) found
+       scanning usb for storage devices... 0 Storage Device(s) found
+Hit any key to stop autoboot: 0
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+Cannot persist EFI variables without system partition
+Missing RNG device for EFI_RNG_PROTOCOL
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+Card did not respond to voltage select! : -110
+U-Boot> printenv
+arch=arm
+baudrate=115200
+board=rpi
+board_name=4 Model B
+board_rev=0x11
+board_rev_scheme=1
+board_revision=0xB03115
+boot_targets=mmc usb pxe dhcp
+bootcmd=bootflow scan
+bootdelay=2
+bootm_size=0x20000000
+cpu=armv8
+dhcpuboot=usb start; dhcp u-boot.uimg; bootm
+ethaddr=52:54:00:12:34:57
+fdt_addr=3baf7ff0
+fdt_addr_r=0x05600000
+fdtcontroladdr=3baf7ff0
+fdtfile=broadcom/bcm2711-rpi-4-b.dtb
+kernel_addr_r=0x00080000
+kernel_comp_addr_r=0x02000000
+kernel_comp_size=0x03400000
+loadaddr=0x1000000
+preboot=pci enum; usb start;
+pxefile_addr_r=0x05500000
+ramdisk_addr_r=0x05700000
+scriptaddr=0x05400000
+serial#=0000000000000000
+soc=bcm283x
+stderr=serial,vidconsole
+stdin=serial,usbkbd
+stdout=serial,vidconsole
+usb_ignorelist=0x1050:*,
+usbethaddr=52:54:00:12:34:57
+vendor=raspberrypi
+
+Environment size: 768/16380 bytes
+U-Boot>
